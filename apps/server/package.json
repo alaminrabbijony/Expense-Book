@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "dev": "node --env-file=.env --watch src/server.ts"
+    "dev": "node --env-file=.env --watch src/server.ts",
+    "test": "node --env-file=.env --test src/middleware/errorHandler.test.ts"
   },
   "dependencies": {
     "@et/shared": "workspace:*",

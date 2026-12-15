@@ -21,13 +21,7 @@ const app = express();
 app.disable('x-powered-by');
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   2. BODY PARSING
-   1mb ceiling: parses raw bytes only. Zod checks the shape later (7e/7f).
-═══════════════════════════════════════════════════════════════════════════ */
-app.use(express.json({ limit: '1mb' }));
-
-/* ═══════════════════════════════════════════════════════════════════════════
-   3. REQUEST CONTEXT
+   2. REQUEST CONTEXT
    One id per request. It goes on every log line and back to the client as
    X-Request-Id, so an error the phone shows can be matched to a server log.
 ═══════════════════════════════════════════════════════════════════════════ */
@@ -39,7 +33,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   4. ACTIVE REQUEST COUNTER
+   3. ACTIVE REQUEST COUNTER
    server.ts waits for this to reach 0 before destroying sockets on shutdown.
    'close' as well as 'finish': a client that disconnects mid-request never
    fires 'finish', and the counter would never get back to 0.
@@ -63,7 +57,7 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   5. REQUEST LOGGING
+   4. REQUEST LOGGING
    Logged on 'finish', so the status code is the real one after every
    handler (and later the error handler) has run.
 ═══════════════════════════════════════════════════════════════════════════ */
@@ -81,6 +75,17 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   });
   next();
 });
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   5. BODY PARSING — after 2–4, on purpose (moved at 7d)
+   1mb ceiling: parses raw bytes only. Zod checks the shape later (7e/7f).
+   It sits BELOW the request context, the counter and the logger because
+   express.json() can throw (a broken body). Anything above it still runs for
+   that request; anything below it is skipped. Above it, a broken body left
+   with no requestId, no X-Request-Id header and no request-log line — the
+   7d test found that.
+═══════════════════════════════════════════════════════════════════════════ */
+app.use(express.json({ limit: '1mb' }));
 
 /* ═══════════════════════════════════════════════════════════════════════════
    6. HEALTH — the pulse

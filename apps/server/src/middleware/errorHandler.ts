@@ -1,22 +1,31 @@
 import type { NextFunction, Request, Response } from 'express';
 
 import env from '../config/env.ts';
-import { AppError, type ErrorCode, InternalError } from '../lib/errors.ts';
+import {
+  AppError,
+  ConflictError,
+  type ErrorCode,
+  InternalError,
+  ValidationError,
+} from '../lib/errors.ts';
 import { logger } from '../lib/logger.ts';
 
 /* ── Error types, and their icons ────────────────────────────────────────────
- * DOMAIN:  an AppError we threw on purpose (404, and 400/409 later). Expected.
+ * DOMAIN:  an AppError we threw on purpose (404), or a client mistake we
+ *          translated into one (broken JSON → 400). Expected.
+ * INFRA:   a database error translated into an AppError (23505 → 409).
+ *          Expected, but it came from Postgres, not from our own code.
  * UNKNOWN: anything else. A bug — read the stack.
- * (7d adds INFRA: a database error translated into an AppError.)
  *
  * The icon goes at the start of the log MESSAGE only. Meaning lives in the
  * plain-text fields `errType` and `code`, so a log search never depends on an
  * emoji, and a terminal that cannot draw one loses nothing but decoration.
  * ─────────────────────────────────────────────────────────────────────────── */
-type ErrType = 'DOMAIN' | 'UNKNOWN';
+type ErrType = 'DOMAIN' | 'INFRA' | 'UNKNOWN';
 
 const ICON: Record<ErrType, string> = {
   DOMAIN: '🟡',
+  INFRA: '🔌',
   UNKNOWN: '💥',
 };
 
@@ -36,8 +45,99 @@ type ErrorBody = {
   };
 };
 
+/* What Step 2 decides about an error: what the client gets (appErr), how it
+   is logged (errType), and anything extra the LOG needs that the response
+   must not carry (logExtra). */
+type Classified = {
+  appErr: AppError;
+  errType: ErrType;
+  logExtra?: Record<string, unknown>;
+};
+
+/* ── Catcher 1: Postgres error codes ─────────────────────────────────────────
+ * Postgres names every failure with a five-character SQLSTATE code.
+ * 23505 = unique_violation: a row with this key already exists.
+ *
+ * drizzle-orm 0.45 does NOT hand us pg's error. It throws its own wrapper
+ * ("Failed query: insert into …"), whose `code` is undefined, and puts pg's
+ * error on `.cause`. So the code is read from err.cause.code. Reading
+ * err.code here is the planted fault of checkpoint run 4: the test goes red.
+ * 
+ * Every query goes through `db` (db/index.ts), so every database error
+ * arrives wrapped. There is deliberately no fallback to err.code — a
+ * fallback would let the test pass for the wrong reason.
+ * ─────────────────────────────────────────────────────────────────────────── */
+const PG_UNIQUE_VIOLATION = '23505';
+
+type PgInfo = { code: string; constraint?: string };
+
+function readPgError(err: unknown): PgInfo | undefined {
+    const pgErr = typeof err === 'object' && err !== null && 'cause' in err ? err.cause : undefined;
+
+  if (typeof pgErr !== 'object' || pgErr === null) return undefined;
+  const code = 'code' in pgErr ? pgErr.code : undefined;
+  if (typeof code !== 'string') return undefined;
+
+  // `constraint` names which unique rule fired (expenses_pkey). It goes in
+  // the LOG only: it is a piece of the schema, and the phone has no use for it.
+  const constraint = 'constraint' in pgErr ? pgErr.constraint : undefined;
+  return typeof constraint === 'string' ? { code, constraint } : { code };
+}
+
+/* ── Catcher 2: a body that is not valid JSON ────────────────────────────────
+ * express.json() throws a plain SyntaxError with `type: 'entity.parse.failed'`
+ * added (body-parser 2.4, lib/read.js). Not an AppError, so without this it
+ * fell to UNKNOWN and left as a masked 500 — blaming the server for the
+ * client's bytes.
+ *
+ * The check is on `type`, not on `instanceof SyntaxError`: a JSON.parse
+ * inside our OWN code also throws SyntaxError, and that one IS a bug.
+ * ─────────────────────────────────────────────────────────────────────────── */
+function isBodyParseError(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && 'type' in err && err.type === 'entity.parse.failed';
+}
+
+/* ── Step 2, as one function ─────────────────────────────────────────────────
+ * Assign, never throw: a throw inside the error handler has no error handler
+ * left to catch it. Order matters — our own AppErrors first, then the
+ * translations, and only then the fallback that calls it a bug.
+ * ─────────────────────────────────────────────────────────────────────────── */
+function classify(err: unknown): Classified {
+  if (err instanceof AppError) return { appErr: err, errType: 'DOMAIN' };
+
+  const pg = readPgError(err);
+  if (pg?.code === PG_UNIQUE_VIOLATION) {
+    return {
+      appErr: new ConflictError('This record already exists'),
+      errType: 'INFRA',
+      logExtra: { pg },
+    };
+  }
+
+  if (isBodyParseError(err)) {
+    return {
+      appErr: new ValidationError('Request body is not valid JSON'),
+      errType: 'DOMAIN',
+    };
+  }
+
+  // Everything else is a bug. The ORIGINAL goes in the log — message and
+  // stack — because the response will not carry it. Any other pg code
+  // (a NOT NULL violation, say) lands here too, until we choose to map it.
+  return {
+    appErr: new InternalError(),
+    errType: 'UNKNOWN',
+    logExtra: {
+      original:
+        err instanceof Error
+          ? { name: err.name, message: err.message, stack: err.stack }
+          : { raw: String(err) },
+    },
+  };
+}
+
 /* ── Global error handler ────────────────────────────────────────────────────
- * Express recognises an error handler by its FOUR parameters. Remove `_next`
+ * Express recognises an error handler by its FOUR parameters. Remove `next`
  * and Express treats this as ordinary middleware: errors skip it silently.
  * Registered last in app.ts.
  * ─────────────────────────────────────────────────────────────────────────── */
@@ -50,15 +150,10 @@ export const errorHandler = (err: unknown, req: Request, res: Response, next: Ne
     return;
   }
 
-  // Step 2. Normalise. Assign, never throw: a throw inside the error handler
-  // has no error handler left to catch it.
-  const isKnown = err instanceof AppError;
-  const appErr: AppError = isKnown ? err : new InternalError();
-  const errType: ErrType = isKnown ? 'DOMAIN' : 'UNKNOWN';
+  // Step 2. Classify.
+  const { appErr, errType, logExtra } = classify(err);
 
   // Step 3. Log once. 4xx is the client's mistake → warn. 5xx is ours → error.
-  // For an UNKNOWN error the ORIGINAL goes in the log — message and stack —
-  // because the response below will not carry it.
   const logContext = {
     requestId: req.requestId,
     errType,
@@ -66,12 +161,7 @@ export const errorHandler = (err: unknown, req: Request, res: Response, next: Ne
     statusCode: appErr.statusCode,
     method: req.method,
     path: req.path,
-    ...(!isKnown && {
-      original:
-        err instanceof Error
-          ? { name: err.name, message: err.message, stack: err.stack }
-          : { raw: String(err) },
-    }),
+    ...logExtra,
   };
   const line = `${ICON[errType]} ${appErr.code}: ${appErr.message}`;
   if (appErr.statusCode >= 500) logger.error(logContext, line);
