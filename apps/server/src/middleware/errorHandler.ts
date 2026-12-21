@@ -131,7 +131,7 @@ function classify(err: unknown): Classified {
       original:
         err instanceof Error
           ? { name: err.name, message: err.message, stack: err.stack }
-          : { raw: String(err) },
+          : { raw: err },
     },
   };
 }

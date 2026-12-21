@@ -68,7 +68,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
       type: 'request',
       requestId: req.requestId,
       method: req.method,
-      path: req.path,
+      path: req.originalUrl.split('?')[0],
       statusCode: res.statusCode,
       durationMs: Date.now() - req.startTime,
       ip: req.ip,
