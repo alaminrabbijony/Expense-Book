@@ -40,8 +40,9 @@
           }
         }
       ],
-      "expo-sqlite",
-      "expo-localization"
+     "expo-sqlite",
+      "expo-localization",
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

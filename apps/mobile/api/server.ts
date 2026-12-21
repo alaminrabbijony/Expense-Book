@@ -1,5 +1,7 @@
+import { addNetworkStateListener } from "expo-network";
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
+
 // Expo copies this value into the app when it builds the bundle. It only finds
 // the name written exactly like this, so don't shorten or destructure it.
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
@@ -10,18 +12,19 @@ const SEND_TIMEOUT_MS = 10_000;
 // A check carries no data, so it can give up sooner than a real send.
 const CHECK_TIMEOUT_MS = 5_000;
 
-// The rest between two checks.
-const CHECK_EVERY_MS = 5_000;
+// The rest between two checks. Long while online, because Android now tells us
+// when the network changes. The loop is only here to notice a server that
+// stopped while the network stayed fine, which Android can't know.
+const REST_ONLINE_MS = 30_000;
 
-// The rest between two checks. Shorter while offline, so the icon goes away
-// soon after the network comes back.
-const REST_ONLINE_MS = 5_000;
+// Short while offline, so the icon goes away soon after the server is back.
 const REST_OFFLINE_MS = 2_000;
 
 /* ─── Are we offline? ──────────────────────────────────────────────────── */
 
 let offline = false;
 let checking = false;
+let askAgain = false;
 let restTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 
@@ -50,13 +53,38 @@ const check = async (): Promise<void> => {
 
   checking = false;
   if (listeners.size === 0) return;
+
+  // The network changed while this check was running, so its answer may
+  // already be old.
+  if (askAgain) {
+    askAgain = false;
+    void check();
+    return;
+  }
+
   restTimer = setTimeout(check, offline ? REST_OFFLINE_MS : REST_ONLINE_MS);
 };
 
 /*
- * Android sends "focus" when the person comes back to the app, and that
- * includes closing the panel they pull down to reach airplane mode. That is
- * when the network is most likely to have changed, so don't wait for the rest.
+ * Android calls this when a network appears or disappears.
+ *
+ * "None" is certain, so the icon shows at once. "Connected" is not: while a
+ * network is dropping, Android can still report the old state (seen on the
+ * Pixel 8 emulator). And a network proves nothing about the server. So then
+ * we ask the server.
+ */
+addNetworkStateListener(({ isConnected }) => {
+  if (__DEV__) console.log(`network: ${isConnected ? "connected" : "none"}`);
+  if (isConnected === false) setOffline(true);
+
+  if (listeners.size === 0) return;
+  if (checking) askAgain = true;
+  else void check();
+});
+
+/*
+ * Android sends "focus" when the person comes back to the app. Time has passed
+ * since the last check, so don't wait for the rest to end.
  */
 AppState.addEventListener("focus", () => {
   if (listeners.size > 0) void check();
