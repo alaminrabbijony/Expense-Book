@@ -2,6 +2,7 @@ import BottomSheet from "@/comp/BottomSheet";
 import CategorySheet, { type CategoryChoice } from "@/comp/CategorySheet";
 import ExpenseForm from "@/comp/ExpenseForm";
 import IconPicker from "@/comp/IconPicker";
+
 import {
   CategoryGlyph,
   iconFor,
@@ -109,6 +110,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
+import OfflineIcon from "@/comp/OfflineIcon";
 
 /* ─── Dates ──────────────────────────────────────────────────────────────
  *
@@ -2631,6 +2633,7 @@ export default function ExpenseListScreen({
           }
         >
           <View style={styles.heroTop}>
+            <OfflineIcon />
             {/* The ⋯ goes away while the name is being edited: changing the
                 period would re-read the list under the dim layer. A spacer of
                 its exact size takes its place, so the card does not jump.

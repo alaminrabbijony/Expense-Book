@@ -12,6 +12,7 @@ import type { BottomTabNavigationOptions } from "@react-navigation/bottom-tabs";
 import { Tabs } from "expo-router";
 import { type ComponentProps, useEffect, useState } from "react";
 import {
+  Alert,
   Platform,
   Pressable,
   StyleSheet,
@@ -26,6 +27,7 @@ import {
   type Palette,
   type Scheme,
 } from "@/theme/palette";
+import { sendExpense } from "@/api/sendExpense";
 
 /*
  * `import type` from @react-navigation/bottom-tabs: only the TYPE of the
@@ -268,16 +270,38 @@ export default function TabsLayout() {
    * that and re-reads itself. This layout owns no list, so it has nothing
    * of its own to refresh.
    */
-  const addExpense = (
+  // const addExpense = (
+  //   title: string,
+  //   amountMinor: Minor,
+  //   currency: string,
+  //   categoryId: string,
+  // ) => {
+  //   insertExpense(title, amountMinor, currency, categoryId);
+  //   setAddOpen(false);
+  // };
+
+   const addExpense = (
     title: string,
     amountMinor: Minor,
     currency: string,
     categoryId: string,
   ) => {
-    insertExpense(title, amountMinor, currency, categoryId);
+    // Phone first. If this throws, nothing is sent.
+    const expense = insertExpense(title, amountMinor, currency, categoryId);
     setAddOpen(false);
-  };
 
+    // Then the server. No await: the sheet closes at once and the person never
+    // waits for the network. `void` says we skip the wait on purpose.
+    void sendExpense(expense).then((result) => {
+      if (!__DEV__) return;
+      console.log(
+        result.ok
+          ? `sent to server: ${expense.id}`
+          : `NOT sent to server: ${expense.id} (${result.reason})`,
+      );
+    });
+  };
+  
   return (
     <>
       {/* The order of the screens here is the order in the bar. */}

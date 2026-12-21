@@ -64,6 +64,9 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
 ═══════════════════════════════════════════════════════════════════════════ */
 app.use((req: Request, res: Response, next: NextFunction) => {
   res.on('finish', () => {
+     // The phone asks this every few seconds. Logged, it would bury the rest.
+    if (req.originalUrl === '/health/live') return;
+
     logger.info({
       type: 'request',
       requestId: req.requestId,

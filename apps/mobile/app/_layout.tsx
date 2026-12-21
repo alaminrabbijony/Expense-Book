@@ -6,7 +6,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { PALETTES, schemeOf } from "@/theme/palette";
 import { applySavedThemeChoice } from "@/theme/themeChoice";
-
+import Feather from "@expo/vector-icons/Feather";
 
 /*
  * Load the icon fonts once, as soon as the app starts.
@@ -45,6 +45,7 @@ function preloadIconFont(label: string, load: () => Promise<void>) {
 }
 
 preloadIconFont("Ionicons", () => Ionicons.loadFont());
+preloadIconFont("Feather", () => Feather.loadFont());
 preloadIconFont("MaterialCommunityIcons", () =>
   MaterialCommunityIcons.loadFont(),
 );
