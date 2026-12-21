@@ -8,6 +8,7 @@ import { db } from './db/index.ts';
 import { logger } from './lib/logger.ts';
 import { errorHandler } from './middleware/errorHandler.ts';
 import { NotFoundError } from './lib/errors.ts';
+import expenseRouter from './@modules/expense/expense.router.ts';
 
 
 const app = express();
@@ -128,6 +129,8 @@ app.get('/health/ready', async (_req: Request, res: Response) => {
 // app.get('/debug/crash', () => {
 //   throw new Error('Deliberate crash: SECRET-DO-NOT-LEAK');
 // });
+
+app.use('/expenses', expenseRouter)
 
 /* ═══════════════════════════════════════════════════════════════════════════
    8. 404 — no route matched
