@@ -89,7 +89,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
    with no requestId, no X-Request-Id header and no request-log line — the
    7d test found that.
 ═══════════════════════════════════════════════════════════════════════════ */
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '64kb' }));
 
 /* ═══════════════════════════════════════════════════════════════════════════
    6. HEALTH — the pulse

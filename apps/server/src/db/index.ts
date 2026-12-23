@@ -20,6 +20,7 @@ export const pool = new Pool({
   max: env.DB_POOL_MAX,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 5_000,
+  statement_timeout: 5_000, // Postgres stops a query that takes longer than 5 s
   allowExitOnIdle: true,
 });
 

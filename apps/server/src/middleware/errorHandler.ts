@@ -62,7 +62,7 @@ type Classified = {
  * ("Failed query: insert into …"), whose `code` is undefined, and puts pg's
  * error on `.cause`. So the code is read from err.cause.code. Reading
  * err.code here is the planted fault of checkpoint run 4: the test goes red.
- * 
+ *
  * Every query goes through `db` (db/index.ts), so every database error
  * arrives wrapped. There is deliberately no fallback to err.code — a
  * fallback would let the test pass for the wrong reason.
@@ -72,7 +72,7 @@ const PG_UNIQUE_VIOLATION = '23505';
 type PgInfo = { code: string; constraint?: string };
 
 function readPgError(err: unknown): PgInfo | undefined {
-    const pgErr = typeof err === 'object' && err !== null && 'cause' in err ? err.cause : undefined;
+  const pgErr = typeof err === 'object' && err !== null && 'cause' in err ? err.cause : undefined;
 
   if (typeof pgErr !== 'object' || pgErr === null) return undefined;
   const code = 'code' in pgErr ? pgErr.code : undefined;
@@ -84,17 +84,33 @@ function readPgError(err: unknown): PgInfo | undefined {
   return typeof constraint === 'string' ? { code, constraint } : { code };
 }
 
-/* ── Catcher 2: a body that is not valid JSON ────────────────────────────────
- * express.json() throws a plain SyntaxError with `type: 'entity.parse.failed'`
- * added (body-parser 2.4, lib/read.js). Not an AppError, so without this it
- * fell to UNKNOWN and left as a masked 500 — blaming the server for the
- * client's bytes.
+/* ── Catcher 2: a value that Postgres refuses ────────────────────────────────
+ *   22021  a character it can't store (the zero byte)
+ *   22P02  a text that should be a number or an id, but isn't one
+ *   23514  a broken CHECK rule (step 8d adds the first one)
+ * Sending the same value again can never work, so these three are a 400.
+ *
+ * 23502, a missing value, is left out on purpose. validate has already checked
+ * the body, so a value that is missing by now is our own bug, and stays a 500.
+ * ─────────────────────────────────────────────────────────────────────────── */
+const PG_BAD_VALUE = new Set(['22021', '22P02', '23514']);
+
+/* ── Catcher 3: a body that express.json() refuses ───────────────────────────
+ * It throws its own error with a `type` on it (body-parser 2.4, lib/read.js).
+ * Not an AppError, so without this it left as a masked 500, which blames the
+ * server for the client's bytes.
  *
  * The check is on `type`, not on `instanceof SyntaxError`: a JSON.parse
  * inside our OWN code also throws SyntaxError, and that one IS a bug.
  * ─────────────────────────────────────────────────────────────────────────── */
-function isBodyParseError(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && 'type' in err && err.type === 'entity.parse.failed';
+const BODY_ERRORS: Record<string, string> = {
+  'entity.parse.failed': 'Request body is not valid JSON',
+  'entity.too.large': 'Request body is too large',
+};
+
+function readBodyError(err: unknown): string | undefined {
+  const type = typeof err === 'object' && err !== null && 'type' in err ? err.type : undefined;
+  return typeof type === 'string' ? BODY_ERRORS[type] : undefined;
 }
 
 /* ── Step 2, as one function ─────────────────────────────────────────────────
@@ -113,13 +129,16 @@ function classify(err: unknown): Classified {
       logExtra: { pg },
     };
   }
-
-  if (isBodyParseError(err)) {
+  if (pg && PG_BAD_VALUE.has(pg.code)) {
     return {
-      appErr: new ValidationError('Request body is not valid JSON'),
-      errType: 'DOMAIN',
+      appErr: new ValidationError('The data was refused by the database'),
+      errType: 'INFRA',
+      logExtra: { pg },
     };
   }
+
+  const bodyError = readBodyError(err);
+  if (bodyError) return { appErr: new ValidationError(bodyError), errType: 'DOMAIN' };
 
   // Everything else is a bug. The ORIGINAL goes in the log — message and
   // stack — because the response will not carry it. Any other pg code
