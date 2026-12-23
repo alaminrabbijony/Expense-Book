@@ -18,6 +18,7 @@ import { ValidationError } from '../lib/errors.ts';
  *    field (req.validatedBody, typed `any`) plus a rule: never read req.body.
  *    Here the raw body is gone, so nobody has to remember the rule.
  * ─────────────────────────────────────────────────────────────────────────── */
+
 export function validate<S extends z.ZodType>(schema: S) {
   return (
     // The third slot is the type of req.body. A controller that expects a
