@@ -22,6 +22,11 @@ const EnvSchema = z.object({
   DATABASE_URL: z.url(),
   DB_POOL_MAX: z.coerce.number().int().positive().default(10),
 
+  // The Web client ID from Google Cloud, the same one as in apps/mobile/.env.
+  // No default on purpose: without it, a token made for any other app would be
+  // accepted (see @modules/auth/google.ts).
+  GOOGLE_WEB_CLIENT_ID: z.string().endsWith('.apps.googleusercontent.com'),
+
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace'])
     .default('info'),

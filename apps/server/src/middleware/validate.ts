@@ -43,7 +43,6 @@ export function validate<S extends z.ZodType>(schema: S) {
       // forgetting `return` would not: next() below would still run, and so
       // would the controller, on a bad body.
        throw new ValidationError('Invalid request data', details);
-   // _res.status(400).json({ status: 'fail', error: { code: 'VALIDATION_ERROR', requestId: req.requestId, details } }); // PLANTED FAULT
     }
 
     req.body = result.data;

@@ -82,7 +82,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 
 /* ═══════════════════════════════════════════════════════════════════════════
    5. BODY PARSING — after 2–4, on purpose (moved at 7d)
-   1mb ceiling: parses raw bytes only. Zod checks the shape later (7e/7f).
+   64kb ceiling: parses raw bytes only. Zod checks the shape later (7e/7f).
    It sits BELOW the request context, the counter and the logger because
    express.json() can throw (a broken body). Anything above it still runs for
    that request; anything below it is skipped. Above it, a broken body left
